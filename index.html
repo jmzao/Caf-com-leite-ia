@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Café com Leite - Chat Reforçado</title>
+    
+    <!-- Carrega o Tailwind CSS para estilização moderna e responsiva -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Adiciona a biblioteca 'marked' para converter Markdown para HTML -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <style>
+        /* Define a fonte e remove margens padrão */
+        :root { font-family: 'Inter', sans-serif; }
+        
+        /* Garante que o chat-window use o espaço flexível e tenha scroll, ESSENCIAL */
+        #chat-window {
+            flex-grow: 1; 
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            padding-bottom: 2rem; 
+        }
+        
+        /* Tema Claro */
+        body.light-theme { background-color: #f7f9fb; color: #1f2937; }
+        body.light-theme .header-bg, body.light-theme .user-input-bg { background-color: #ffffff; }
+        body.light-theme .sidebar-bg { background-color: #e5e7eb; }
+        body.light-theme .ai-message-bubble { background-color: #ffffff; color: #333; border: 1px solid #e5e7eb; }
+        body.light-theme .ai-message-bubble pre { background-color: #f3f4f6; color: #4b3832; }
+
+        /* Tema Escuro */
+        body.dark-theme { background-color: #1f2937; color: #f3f4f6; }
+        body.dark-theme .header-bg, body.dark-theme .user-input-bg { background-color: #374151; }
+        body.dark-theme .sidebar-bg { background-color: #2c3644; }
+        body.dark-theme .ai-message-bubble { background-color: #374151; color: #f3f4f6; border: 1px solid #4b5563; }
+        body.dark-theme .ai-message-bubble pre { background-color: #4b5563; color: #d1d5db; }
+        body.dark-theme .user-message-bubble { background-color: #c09f80; color: #1f2937; }
+
+        /* Estilos de Bolha de Mensagem */
+        .user-message-bubble { background-color: #4b3832; color: #fff; }
+        .ai-message-bubble pre { white-space: pre-wrap; word-break: break-word; }
+        
+        /* Estilo para garantir que as bolhas se auto-ajustem */
+        .chat-entry-wrapper { margin-bottom: 0.6rem; }
+        .chat-entry-wrapper > div {
+             width: fit-content; max-width: 90%; 
+             transition: all 0.3s ease; 
+        }
+        @media (min-width: 768px) {
+            .chat-entry-wrapper > div { max-width: 65%; }
+        }
+        
+        .sources-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d1d5db; }
+        body.dark-theme .sources-list { border-top: 1px solid #4b5563; }
+        .sources-list a { color: #3b82f6; text-decoration: underline; font-size: 0.75rem; display: block; margin-top: 2px; word-break: break-word; }
+        .image-preview-container { margin-top: 8px; max-width: 100%; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="flex h-screen antialiased light-theme overflow-hidden">
+
+    <!-- Painel de Gerenciamento de Chat (Sidebar) -->
+    <div id="chat-manager-sidebar" class="sidebar-bg fixed inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 z-40 lg:relative lg:w-64 w-64 shadow-xl lg:shadow-none p-4 flex flex-col justify-between">
+        
+        <div class="flex flex-col">
+            <h2 class="text-2xl font-bold text-[#4b3832] dark:text-gray-100 mb-6 flex items-center">
+                <span role="img" aria-label="Gerenciador de Chat" class="text-3xl mr-2">🗂️</span>
+                Gerenciador
+            </h2>
+            
+            <p class="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">ID da Sessão (Usuário):</p>
+            <span id="user-display" class="text-xs text-gray-600 bg-gray-200 px-3 py-1 rounded-lg break-all dark:bg-gray-700 dark:text-gray-300">Carregando...</span>
+            
+            <div class="mt-8">
+                <!-- Botão de NOVO CHAT que chama a função de limpeza -->
+                <button onclick="openConfirmModal('Novo Chat', 'Tem certeza que deseja apagar TODO o histórico de mensagens e começar uma nova conversa? Esta ação não pode ser desfeita.', deleteChatHistory)" 
+                        class="w-full flex items-center justify-center bg-red-500 hover:bg-red-600 text-white shadow-md p-3 rounded-xl transition duration-300"
+                        aria-label="Iniciar novo chat e apagar histórico">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a8 8 0 100 16 8 8 0 000-16zM5.77 14.23a.75.75 0 00.99.04L10 10.66l3.24 3.61a.75.75 0 00.99-.04 7.25 7.25 0 00.04-.99L10.66 10l3.61-3.24a.75.75 0 00-.04-.99 7.25 7.25 0 00-.99-.04L10 9.34 6.76 5.73a.75.75 0 00-.99.04 7.25 7.25 0 00-.04.99L9.34 10l-3.61 3.24a.75.75 0 00.04.99z" /></svg>
+                    Novo Chat
+                </button>
+            </div>
+        </div>
+
+        <!-- Seção de Configurações Integradas no Rodapé do Sidebar -->
+        <div class="border-t pt-4 dark:border-gray-700">
+             
+            <!-- Seletor de Tema -->
+            <div class="mb-4">
+                <label for="theme-select" class="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">Modo de Exibição</label>
+                <select id="theme-select" onchange="setTheme(this.value); saveSettings()" 
+                        class="w-full p-2 border border-gray-300 rounded-lg dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200">
+                    <option value="light">Claro (Branco)</option>
+                    <option value="dark">Escuro (Preto)</option>
+                </select>
+            </div>
+
+            <!-- Personalidade (System Prompt) -->
+            <div class="mt-4">
+                <label for="settings-input" class="block text-sm font-medium text-gray-700 mb-2 dark:text-gray-300">Personalidade da IA</label>
+                <textarea id="settings-input" 
+                          onblur="saveSettings()" 
+                          placeholder="Ex: Você é um professor de história detalhista." rows="5" 
+                          class="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4b3832] dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200" 
+                          aria-label="Campo de entrada para a personalidade da IA"></textarea>
+                <p class="text-xs text-gray-500 mt-1 dark:text-gray-400">Salvo automaticamente ao clicar fora do campo.</p>
+            </div>
+
+        </div>
+    </div>
+    
+    <!-- Área de Chat Principal -->
+    <div id="main-chat-area" class="flex flex-col flex-grow h-full w-full lg:max-w-none">
+        
+        <!-- Cabeçalho -->
+        <header class="header-bg p-4 shadow-md flex justify-between items-center sticky top-0 z-10 rounded-b-xl lg:rounded-b-none transition-colors duration-300">
+            <h1 class="text-xl font-bold text-[#4b3832] dark:text-gray-100 flex items-center">
+                <span role="img" aria-label="Logo Café com Leite" class="text-3xl mr-2">☕🥛</span>
+                Café com Leite
+            </h1>
+            <button onclick="toggleSidebar()" 
+                    class="bg-[#4b3832] text-white p-2 rounded-full hover:bg-[#6c554e] transition duration-300 lg:hidden shadow-md"
+                    aria-label="Alternar painel lateral de gerenciamento">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd" /></svg>
+            </button>
+        </header>
+        
+        <!-- Área de Imagem Gerada (Topo) -->
+        <div id="image-generation-area" class="p-4 hidden transition-colors duration-300">
+            <div class="flex justify-between items-center mb-2">
+                <h2 class="text-lg font-bold text-[#4b3832] dark:text-gray-200">Última Imagem Gerada:</h2>
+                <button onclick="toggleImageArea()" id="toggle-image-button" class="text-xs px-3 py-1 bg-gray-500 hover:bg-gray-600 text-white rounded-full transition duration-300" aria-label="Ocultar imagem gerada">
+                    Ocultar
+                </button>
+            </div>
+            <!-- Modificado para suportar o botão de download -->
+            <div id="image-result" class="bg-white p-4 rounded-xl shadow-md flex flex-col justify-center items-center min-h-[200px] dark:bg-gray-700">
+                <p class="text-gray-500">Nenhuma imagem gerada ainda.</p>
+            </div>
+        </div>
+
+        <!-- Janela de Bate-Papo - Onde o scroll acontece -->
+        <div id="chat-window" class="p-4">
+            
+            <!-- Mensagem de boas-vindas inicial (VISÍVEL APENAS QUANDO O CHAT ESTÁ VAZIO) -->
+            <div id="welcome-message" class="flex justify-start mb-4">
+                <div class="ai-message-bubble p-3 rounded-xl max-w-xs md:max-w-md shadow-md">
+                    <p class="font-semibold text-sm text-[#4b3832] dark:text-gray-300">Café com Leite</p>
+                    <p>Olá! Eu sou o seu assistente IA amigável e extremamente útil.</p>
+                    <p class="mt-2 font-bold text-sm">Para enviar sua mensagem, basta apertar a tecla **Enter**.</p>
+                    <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Para gerar imagens, use o botão **Criar Imagem**.</p>
+                    <p class="text-xs text-gray-400 block mt-1 text-right">--:--</p>
+                </div>
+            </div>
+
+            <!-- CONTÊINER PRINCIPAL DAS MENSAGENS DINÂMICAS -->
+            <div id="messages-container" class="flex flex-col">
+                <!-- Conteúdo do chat será injetado aqui pelo JavaScript -->
+            </div>
+            
+            <!-- Indicador de Carregamento (Hidden inicialmente) -->
+            <div id="loading-indicator" class="hidden flex justify-center items-center p-4" role="status" aria-live="polite">
+                <div class="animate-pulse text-gray-500 dark:text-gray-400">
+                    <span role="img" aria-label="Bule de café" class="text-2xl mr-2">☕</span>
+                    O Café com Leite está processando...
+                </div>
+            </div>
+        </div>
+
+        <!-- Área de Input - Fixa na parte inferior -->
+        <div id="input-container" class="user-input-bg p-4 sticky bottom-0 z-10 rounded-t-xl shadow-lg transition-colors duration-300">
+            
+            <!-- Botões de Ação de Imagem -->
+            <div class="flex mb-3 justify-center flex-wrap">
+                <input type="file" id="media-input-file" accept="image/*" class="hidden" />
+                <button id="media-button" onclick="document.getElementById('media-input-file').click()" 
+                        class="bg-[#c09f80] hover:bg-[#a7886e] text-white text-sm flex items-center shadow-md mr-2 mb-2 p-3 rounded-full transition duration-300"
+                        aria-label="Enviar uma imagem do dispositivo para análise">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 4-3 5 5z" clip-rule="evenodd" />
+                    </svg>
+                    Enviar Imagem
+                </button>
+                <button id="image-button" onclick="openImageModal()" 
+                        class="bg-orange-600 hover:bg-orange-700 text-white text-sm flex items-center shadow-md mb-2 p-3 rounded-full transition duration-300"
+                        aria-label="Abrir modal para criação de nova imagem por IA">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 2a5 5 0 00-5 5v2h10V7a5 5 0 00-5-5z" /><path d="M2 10a2 2 0 00-2 2v4a2 2 0 002 2h16a2 2 0 002-2v-4a2 2 0 00-2-2H2zm12 3a1 1 0 100 2 1 1 0 000-2z" />
+                    </svg>
+                    Criar Imagem
+                </button>
+            </div>
+            
+            <!-- Input de Texto (Sem botão "Enviar") -->
+            <div class="flex items-center">
+                <input type="text" id="user-input" placeholder="Digite sua mensagem e aperte Enter..." 
+                       class="flex-grow p-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-[#4b3832] text-gray-700 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200" 
+                       autocomplete="off" aria-label="Campo de entrada de texto">
+                
+                <!-- O antigo botão "Enviar" foi removido daqui -->
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modais (Alert, Confirm, Media, Image Creation) -->
+    <!-- Modal para Alertas Personalizados -->
+    <div id="custom-alert" class="hidden fixed inset-0 bg-gray-600 bg-opacity-75 flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl max-w-sm w-full transform transition-all dark:bg-gray-800">
+            <h3 class="text-lg font-semibold text-[#4b3832] mb-4 dark:text-gray-200">Aviso</h3>
+            <p id="alert-message" class="text-gray-700 mb-6 dark:text-gray-300"></p>
+            <button onclick="closeAlert()" class="w-full bg-[#4b3832] text-white p-2 rounded-lg hover:bg-[#6c554e] transition duration-300" aria-label="Fechar aviso">Entendi</button>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação Personalizada -->
+    <div id="confirm-modal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-75 flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl max-w-sm w-full transform transition-all dark:bg-gray-800">
+            <h3 id="confirm-title" class="text-lg font-semibold text-red-600 mb-4 dark:text-red-400"></h3>
+            <p id="confirm-message" class="text-gray-700 mb-6 dark:text-gray-300"></p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-full hover:bg-gray-300 transition duration-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500" aria-label="Cancelar ação">Cancelar</button>
+                <button id="confirm-action-button" class="px-4 py-2 text-white bg-red-500 rounded-full hover:bg-red-600 transition duration-300" aria-label="Confirmar ação"></button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal de Envio de Média para Análise -->
+    <div id="media-modal" class="hidden fixed inset-0 flex items-center justify-center z-50 bg-gray-600 bg-opacity-75">
+        <div class="bg-white p-6 rounded-xl shadow-2xl max-w-md w-full m-4 dark:bg-gray-800">
+            <h3 class="text-xl font-bold text-[#4b3832] mb-4 dark:text-gray-200">Enviar Imagem para Análise</h3>
+            <div id="image-preview-area" class="image-preview-container mb-4">
+                <img id="modal-image-preview" src="" alt="Pré-visualização da imagem" class="image-preview hidden w-full">
+            </div>
+            
+            <textarea id="media-input-text" placeholder="Descreva a imagem ou faça uma pergunta..." rows="3" class="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4b3832] mb-4 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200" aria-label="Descrição da imagem para a IA"></textarea>
+            
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeMediaModal()" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-full hover:bg-gray-300 transition duration-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500" aria-label="Cancelar envio de imagem">Cancelar</button>
+                <button id="send-media-button" onclick="sendMediaForAnalysis()" class="px-4 py-2 text-white bg-[#4b3832] rounded-full hover:bg-[#6c554e] transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed" aria-label="Enviar imagem para análise">
+                    Enviar para Análise
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Criação de Imagem -->
+    <div id="image-creation-modal" class="hidden fixed inset-0 flex items-center justify-center z-50 bg-gray-600 bg-opacity-75">
+        <div class="bg-white p-6 rounded-xl shadow-2xl max-w-md w-full m-4 dark:bg-gray-800">
+            <h3 class="text-xl font-bold text-[#4b3832] mb-4 dark:text-gray-200">Criar Imagem com IA (Imagen)</h3>
+            <p class="text-sm text-gray-600 mb-4 dark:text-gray-400">Descreva detalhadamente a imagem que você deseja criar (estilo artístico, cores, tema).</p>
+            
+            <textarea id="image-creation-prompt" placeholder="Ex: Um gato usando óculos escuros lendo um livro em uma cafeteria, estilo aquarela." rows="4" class="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4b3832] mb-4 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200" aria-label="Prompt para geração de imagem"></textarea>
+            
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeImageModal()" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-full hover:bg-gray-300 transition duration-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500" aria-label="Cancelar criação de imagem">Cancelar</button>
+                <button id="create-image-button" onclick="handleImageCreation()" class="px-4 py-2 text-white bg-orange-600 rounded-full hover:bg-orange-700 transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed" aria-label="Gerar imagem">
+                    Gerar Imagem
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Overlay para fechar o sidebar no mobile -->
+    <div id="sidebar-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black bg-opacity-50 z-30 hidden lg:hidden"></div>
+
+
+    <!-- Scripts do Firebase e Lógica do Chat -->
+    <script type="module">
+        // Importações do Firebase
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            setDoc, 
+            getDoc, 
+            collection, 
+            query, 
+            orderBy, 
+            limit, 
+            onSnapshot, 
+            serverTimestamp,
+            getDocs,
+            deleteDoc,
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        // Importação para logs de depuração
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Ativar logs de depuração do Firestore
+        // setLogLevel('Debug'); // Descomente para depuração
+        
+        // --- VARIÁVEIS GLOBAIS FORNECIDAS PELO AMBIENTE (MANDATÓRIO USAR) ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { /* Configuração de fallback */ };
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // --- Variáveis de Estado do Aplicativo ---
+        let app, db, auth;
+        let userId = null;
+        let isAuthReady = false; // Flag para indicar que a autenticação está completa
+        let chatHistory = [];
+        let systemPrompt = "Você é o 'Café com Leite', um assistente IA amigável e extremamente útil. Responda em português (Brasil) com um tom de voz acolhedor, mas profissional. Sempre forneça respostas precisas e detalhadas. Você pode gerar imagens (use o prompt $IMAGE$ seguido de sua descrição) e buscar informações atualizadas (com Grounding). Para respostas muito longas, use Markdown para formatar (títulos, listas, negrito).";
+
+        const CHAT_COLLECTION = 'chat_messages';
+        const SETTINGS_DOC_PATH = 'user_settings';
+        
+        // Constantes da API
+        const API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+        const API_KEY = ""; // Será preenchida pelo Canvas
+        
+        // --- FUNÇÕES DE UTILIDADE ---
+        
+        /**
+         * Converte um objeto de chat history do Firebase para o formato da API.
+         * @param {Object[]} history - Histórico de chat do Firestore.
+         * @returns {Object[]} - Histórico formatado para a API.
+         */
+        function formatHistoryForApi(history) {
+            return history
+                .filter(msg => msg.role && msg.text) // Filtra mensagens inválidas
+                .map(msg => ({
+                    role: msg.role === 'user' ? 'user' : 'model',
+                    parts: [{ text: msg.text }]
+                }));
+        }
+        
+        /**
+         * Converte texto Markdown para HTML, com destaque para código.
+         * @param {string} markdownText - Texto de entrada em Markdown.
+         * @returns {string} - HTML formatado.
+         */
+        function markdownToHtml(markdownText) {
+             const defaultRenderer = new marked.Renderer();
+
+            // Configura o renderer para código
+            const customRenderer = {
+                code(code, language) {
+                    const langClass = language ? `language-${language}` : '';
+                    // Simplesmente retorna o código dentro de <pre><code> para estilização básica do Tailwind
+                    return `<pre class="bg-gray-100 p-3 my-2 rounded-lg text-xs overflow-x-auto dark:bg-gray-700"><code>${code}</code></pre>`;
+                },
+                // Sobrescrever 'link' para abrir em nova aba
+                link(href, title, text) {
+                    return `<a href="${href}" target="_blank" rel="noopener noreferrer" title="${title || ''}" class="text-blue-500 hover:text-blue-400 underline">${text}</a>`;
+                },
+                // Outras customizações podem ser adicionadas aqui (como cabeçalhos, listas, etc.)
+            };
+
+            marked.use({ renderer: customRenderer });
+
+            return marked.parse(markdownText);
+        }
+
+        /**
+         * Renderiza uma mensagem no chat-window.
+         * @param {Object} message - Objeto da mensagem.
+         * @param {boolean} isNew - Se a mensagem é nova e o scroll deve ser forçado.
+         */
+        function renderMessage(message, isNew = false) {
+            const container = document.getElementById('messages-container');
+            const welcomeMessage = document.getElementById('welcome-message');
+
+            // Oculta a mensagem de boas-vindas quando há mensagens reais
+            if (chatHistory.length > 0) {
+                welcomeMessage.classList.add('hidden');
+            } else {
+                welcomeMessage.classList.remove('hidden');
+            }
+
+            // Garante que o elemento seja renderizado apenas uma vez se já tiver um ID
+            if (message.id && document.getElementById(`msg-${message.id}`)) {
+                return; 
+            }
+
+            const isUser = message.role === 'user';
+            const alignmentClass = isUser ? 'justify-end' : 'justify-start';
+            const bubbleClass = isUser ? 'user-message-bubble bg-[#4b3832] text-white' : 'ai-message-bubble bg-white text-gray-800 dark:bg-gray-700 dark:text-gray-100 border border-gray-200 dark:border-gray-600';
+
+            const messageWrapper = document.createElement('div');
+            messageWrapper.className = `chat-entry-wrapper flex ${alignmentClass}`;
+            if (message.id) {
+                messageWrapper.id = `msg-${message.id}`;
+            }
+
+            const bubbleContent = document.createElement('div');
+            bubbleContent.className = `${bubbleClass} p-3 rounded-xl shadow-lg max-w-[90%] md:max-w-[65%]`;
+            
+            // Adiciona o nome do remetente (apenas para AI)
+            if (!isUser) {
+                const senderName = document.createElement('p');
+                senderName.className = 'font-semibold text-sm text-[#4b3832] dark:text-gray-300 mb-1';
+                senderName.textContent = 'Café com Leite';
+                bubbleContent.appendChild(senderName);
+            }
+
+            // Conteúdo da Mensagem (Texto)
+            const textContent = document.createElement('div');
+            textContent.innerHTML = message.text ? markdownToHtml(message.text) : '';
+            bubbleContent.appendChild(textContent);
+
+            // Se houver Imagem (Mídia)
+            if (message.image) {
+                const imageContainer = document.createElement('div');
+                imageContainer.className = 'image-preview-container max-w-full';
+                const img = document.createElement('img');
+                img.src = message.image;
+                img.alt = isUser ? 'Imagem enviada pelo usuário' : 'Imagem gerada pela IA';
+                img.className = 'w-full h-auto rounded-lg';
+                imageContainer.appendChild(img);
+                bubbleContent.appendChild(imageContainer);
+            }
+
+            // Se houver Fontes (Grounding)
+            if (message.sources && message.sources.length > 0) {
+                const sourcesDiv = document.createElement('div');
+                sourcesDiv.className = 'sources-list';
+                
+                const sourcesTitle = document.createElement('p');
+                sourcesTitle.className = 'text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1';
+                sourcesTitle.textContent = 'Fontes Consultadas:';
+                sourcesDiv.appendChild(sourcesTitle);
+
+                message.sources.forEach((source, index) => {
+                    const link = document.createElement('a');
+                    link.href = source.uri;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.title = source.title;
+                    link.textContent = `${index + 1}. ${source.title}`;
+                    sourcesDiv.appendChild(link);
+                });
+                bubbleContent.appendChild(sourcesDiv);
+            }
+            
+            // Timestamp
+            const timestamp = document.createElement('span');
+            timestamp.className = 'text-xs text-gray-400 block mt-1 ' + (isUser ? 'text-left' : 'text-right');
+            
+            // Se for do Firebase, use o timestamp do servidor, senão use o atual
+            let date = new Date();
+            if (message.timestamp && message.timestamp.toDate) {
+                date = message.timestamp.toDate();
+            }
+
+            // Formatação do tempo: HH:MM
+            timestamp.textContent = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+            bubbleContent.appendChild(timestamp);
+            messageWrapper.appendChild(bubbleContent);
+            container.appendChild(messageWrapper);
+            
+            // Rola para o final se for uma nova mensagem
+            if (isNew) {
+                scrollToBottom();
+            }
+        }
+        
+        /** Rola a janela de chat para o final. */
+        function scrollToBottom() {
+            const chatWindow = document.getElementById('chat-window');
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        // --- FUNÇÕES DE MODAL/UI ---
+
+        function openAlert(message) {
+            document.getElementById('alert-message').textContent = message;
+            document.getElementById('custom-alert').classList.remove('hidden');
+        }
+
+        function closeAlert() {
+            document.getElementById('custom-alert').classList.add('hidden');
+        }
+
+        function openConfirmModal(title, message, actionCallback) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            const confirmButton = document.getElementById('confirm-action-button');
+            confirmButton.textContent = 'Confirmar';
+            
+            // Remove listeners antigos e adiciona o novo
+            confirmButton.onclick = () => {
+                actionCallback();
+                closeConfirmModal();
+            };
+
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+        
+        // Modal de Imagem (Análise)
+        function openMediaModal() {
+             document.getElementById('media-modal').classList.remove('hidden');
+        }
+
+        function closeMediaModal() {
+            document.getElementById('media-modal').classList.add('hidden');
+            // Limpa o input file e preview
+            document.getElementById('media-input-file').value = ''; 
+            document.getElementById('modal-image-preview').src = '';
+            document.getElementById('modal-image-preview').classList.add('hidden');
+            document.getElementById('media-input-text').value = '';
+        }
+        
+        // Modal de Imagem (Criação)
+        function openImageModal() {
+             document.getElementById('image-creation-modal').classList.remove('hidden');
+        }
+
+        function closeImageModal() {
+             document.getElementById('image-creation-modal').classList.add('hidden');
+             document.getElementById('image-creation-prompt').value = '';
+        }
+        
+        /** Alterna a exibição do sidebar (para mobile). */
+        function toggleSidebar() {
+            const sidebar = document.getElementById('chat-manager-sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            sidebar.classList.toggle('-translate-x-full');
+            overlay.classList.toggle('hidden');
+        }
+        
+        /** Alterna a exibição da área de imagem gerada. */
+        function toggleImageArea() {
+            const area = document.getElementById('image-generation-area');
+            const button = document.getElementById('toggle-image-button');
+            const isHidden = area.classList.toggle('hidden');
+            button.textContent = isHidden ? 'Mostrar' : 'Ocultar';
+        }
+
+        /**
+         * Altera o tema (claro/escuro) e aplica na UI.
+         * @param {string} theme - 'light' ou 'dark'.
+         */
+        function setTheme(theme) {
+            document.body.classList.remove('light-theme', 'dark-theme');
+            document.body.classList.add(`${theme}-theme`);
+        }
+        
+        /**
+         * Triggers the download of the generated Base64 image.
+         * @param {string} base64Url - The data URL of the image (e.g., data:image:png;base64,...).
+         */
+        function downloadImage(base64Url) {
+            const link = document.createElement('a');
+            // Cria um link temporário
+            link.href = base64Url;
+            link.download = `imagem_ia_${Date.now()}.png`; // Nome do arquivo
+            
+            // Adiciona, clica e remove o link para forçar o download
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            openAlert("Download da imagem iniciado.");
+        }
+        
+        // EXPOR FUNÇÕES DE UI PARA O ESCOPO GLOBAL (MANDATÓRIO PARA ONCLICK EM MODAIS E HTML)
+        window.openConfirmModal = openConfirmModal;
+        window.toggleSidebar = toggleSidebar;
+        window.toggleImageArea = toggleImageArea;
+        window.closeAlert = closeAlert;
+        window.closeConfirmModal = closeConfirmModal;
+        window.closeMediaModal = closeMediaModal;
+        window.openImageModal = openImageModal;
+        window.closeImageModal = closeImageModal;
+        window.setTheme = setTheme;
+        window.saveSettings = saveSettings; // Função principal de salvar
+        window.handleImageCreation = handleImageCreation;
+        window.deleteChatHistory = deleteChatHistory;
+        window.sendMediaForAnalysis = sendMediaForAnalysis;
+        window.downloadImage = downloadImage; 
+
+
+        /**
+         * Ativa/desativa o estado de loading.
+         * @param {boolean} isLoading - Se o aplicativo está carregando.
+         */
+        function setLoading(isLoading) {
+            const loadingIndicator = document.getElementById('loading-indicator');
+            const mediaButton = document.getElementById('send-media-button');
+            const createImageButton = document.getElementById('create-image-button');
+            const inputField = document.getElementById('user-input');
+
+            if (isLoading) {
+                loadingIndicator.classList.remove('hidden');
+                inputField.disabled = true;
+            } else {
+                loadingIndicator.classList.add('hidden');
+                inputField.disabled = false;
+            }
+            // Garante que os botões dos modais sejam atualizados também
+            if (mediaButton) mediaButton.disabled = isLoading;
+            if (createImageButton) createImageButton.disabled = isLoading;
+
+            scrollToBottom();
+        }
+
+        // --- LÓGICA DE FIREBASE (AUTH e DB) ---
+
+        /** Inicializa o Firebase e a autenticação. */
+        async function initializeFirebase() {
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Autenticação
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // Listener de estado de autenticação
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true; // AUTENTICAÇÃO PRONTA!
+                        document.getElementById('user-display').textContent = userId;
+                        
+                        // Uma vez autenticado, carrega as configurações e o chat
+                        loadSettings();
+                        listenForChatHistory();
+                        setLoading(false); // Desbloqueia o botão Enviar
+                    } else {
+                        // Usuário deslogado/anônimo
+                        isAuthReady = true; 
+                        userId = crypto.randomUUID(); // UID temporário se o anonimous falhar ou não houver token
+                        document.getElementById('user-display').textContent = `${userId} (Anônimo)`;
+                        setLoading(false); // Desbloqueia o botão Enviar (mesmo que anônimo)
+                    }
+                });
+
+            } catch (error) {
+                console.error("Erro ao inicializar Firebase:", error);
+                openAlert("Erro ao conectar com o serviço de histórico. Algumas funções podem não funcionar.");
+                setLoading(false); // Garante que o botão não fique travado
+            }
+        }
+        
+        /**
+         * Obtém o caminho do documento de configurações do usuário.
+         * @returns {Object} { path: string, docRef: DocumentReference }
+         */
+        function getUserSettingsRef() {
+            if (!db || !userId) return null;
+            
+            // Caminho: /artifacts/{appId}/users/{userId}/user_settings
+            const settingsPath = `artifacts/${appId}/users/${userId}`;
+            const settingsDocRef = doc(db, settingsPath, SETTINGS_DOC_PATH);
+            return { path: settingsPath, docRef: settingsDocRef };
+        }
+        
+        /** Carrega as configurações (System Prompt e Tema) do Firestore e atualiza a UI. */
+        async function loadSettings() {
+            const settingsRef = getUserSettingsRef();
+            if (!settingsRef) return;
+
+            try {
+                const docSnap = await getDoc(settingsRef.docRef);
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    
+                    // Carrega Personalidade
+                    if (data.systemPrompt) {
+                        systemPrompt = data.systemPrompt;
+                        document.getElementById('settings-input').value = systemPrompt;
+                    }
+                    
+                    // Carrega Tema
+                    const theme = data.theme || 'light';
+                    setTheme(theme);
+                    document.getElementById('theme-select').value = theme;
+                }
+            } catch (error) {
+                console.warn("Erro ao carregar configurações, usando defaults.", error);
+            }
+        }
+
+        /** Salva as configurações (System Prompt e Tema) no Firestore. */
+        async function saveSettings() {
+            const settingsRef = getUserSettingsRef();
+            if (!settingsRef) return;
+
+            try {
+                const newPrompt = document.getElementById('settings-input').value.trim();
+                const selectedTheme = document.getElementById('theme-select').value;
+                
+                const dataToSave = {};
+
+                if (newPrompt) {
+                    systemPrompt = newPrompt;
+                    dataToSave.systemPrompt = systemPrompt;
+                    
+                    // Feedback visual temporário de sucesso no campo (opcional)
+                    const inputField = document.getElementById('settings-input');
+                    inputField.classList.add('border-green-500', 'ring-green-500');
+                    setTimeout(() => {
+                        inputField.classList.remove('border-green-500', 'ring-green-500');
+                    }, 1500);
+
+                } else {
+                    // Não permite salvar o System Prompt vazio
+                    openAlert("O campo de Personalidade (System Prompt) não pode ficar vazio. Por favor, preencha-o. O valor antigo foi mantido.");
+                    // Reverte o campo para o valor atual da variável global
+                    document.getElementById('settings-input').value = systemPrompt;
+                    return; 
+                }
+                
+                // Sempre salva o tema (já aplicado com setTheme)
+                dataToSave.theme = selectedTheme;
+                setTheme(selectedTheme);
+
+                await setDoc(settingsRef.docRef, dataToSave, { merge: true });
+                
+            } catch (error) {
+                console.error("Erro ao salvar configurações:", error);
+                openAlert("Erro ao salvar configurações. Tente novamente.");
+            }
+        }
+
+        /**
+         * Obtém o caminho da coleção de mensagens do chat.
+         * @returns {CollectionReference | null}
+         */
+        function getChatCollectionRef() {
+            if (!db || !userId) return null;
+            // Caminho: /artifacts/{appId}/users/{userId}/chat_messages
+            const chatPath = `artifacts/${appId}/users/${userId}`;
+            return collection(db, chatPath, CHAT_COLLECTION);
+        }
+        
+        /** Salva uma mensagem no Firestore. */
+        async function saveMessage(message) {
+            const chatRef = getChatCollectionRef();
+            if (!chatRef) {
+                console.error("Não foi possível obter a referência do chat. Não foi possível salvar a mensagem.");
+                return;
+            }
+            
+            try {
+                const messageData = {
+                    ...message,
+                    timestamp: serverTimestamp(), // Adiciona timestamp do servidor
+                };
+                
+                // Firestore gera o ID automaticamente
+                await setDoc(doc(chatRef), messageData);
+            } catch (error) {
+                console.error("Erro ao salvar mensagem:", error);
+            }
+        }
+
+        /** Escuta as mudanças no histórico de chat em tempo real. */
+        function listenForChatHistory() {
+            const chatRef = getChatCollectionRef();
+            if (!chatRef) return;
+            
+            // Query: Ordena pelo timestamp e pega as últimas 20 mensagens (para limitar)
+            const chatQuery = query(chatRef, orderBy('timestamp', 'asc'), limit(20));
+            
+            onSnapshot(chatQuery, (snapshot) => {
+                const newHistory = [];
+                snapshot.forEach(doc => {
+                    newHistory.push({
+                        id: doc.id,
+                        ...doc.data()
+                    });
+                });
+                
+                // Atualiza o array global e renderiza
+                chatHistory = newHistory;
+                document.getElementById('messages-container').innerHTML = ''; // Limpa antes de renderizar
+                chatHistory.forEach(msg => renderMessage(msg));
+            }, (error) => {
+                console.error("Erro ao escutar o histórico de chat:", error);
+            });
+        }
+        
+        /** Apaga todo o histórico de chat do Firestore. */
+        async function deleteChatHistory() {
+            setLoading(true);
+            const chatRef = getChatCollectionRef();
+            if (!chatRef) {
+                openAlert("Não foi possível apagar o histórico. ID do usuário indisponível.");
+                setLoading(false);
+                return;
+            }
+
+            try {
+                // Remove a área de imagem gerada
+                document.getElementById('image-result').innerHTML = '<p class="text-gray-500">Nenhuma imagem gerada ainda.</p>';
+                document.getElementById('image-generation-area').classList.add('hidden');
+                
+                // Consulta todas as mensagens
+                const q = query(chatRef);
+                const snapshot = await getDocs(q);
+
+                const deletePromises = [];
+                snapshot.forEach((doc) => {
+                    deletePromises.push(deleteDoc(doc.ref));
+                });
+
+                await Promise.all(deletePromises);
+                chatHistory = []; // Limpa o estado local
+                document.getElementById('messages-container').innerHTML = ''; // Limpa a UI
+                document.getElementById('welcome-message').classList.remove('hidden'); // Mostra boas-vindas
+                
+                openAlert("Histórico de chat apagado com sucesso! Comece uma nova conversa.");
+
+            } catch (error) {
+                console.error("Erro ao apagar histórico:", error);
+                openAlert("Erro ao apagar o histórico de chat. Tente novamente.");
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // --- FUNÇÕES DE CHAT CORE E GEMINI API ---
+
+        /**
+         * Envia uma mensagem para a IA (Texto ou Multimodal).
+         * @param {string} prompt - O texto do usuário.
+         * @param {string | null} base64Image - Imagem em Base64 para análise, se houver.
+         */
+        async function sendToGemini(prompt, base64Image = null) {
+            setLoading(true);
+            
+            // 1. Prepara o Histórico
+            // Pega as últimas 10 mensagens (5 interações)
+            const relevantHistory = chatHistory.slice(-10);
+            const historyForApi = formatHistoryForApi(relevantHistory);
+            
+            let currentContents = historyForApi;
+            
+            // 2. Prepara a Nova Mensagem do Usuário (inclui imagem se houver)
+            const userParts = [{ text: prompt }];
+            if (base64Image) {
+                userParts.push({
+                    inlineData: {
+                        mimeType: "image/jpeg", 
+                        data: base64Image
+                    }
+                });
+            }
+            
+            currentContents.push({ role: "user", parts: userParts });
+
+            // 3. Constrói o Payload da API
+            const payload = {
+                contents: currentContents,
+                // Grounding (Google Search) habilitado por padrão para precisão
+                tools: [{ "google_search": {} }], 
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                generationConfig: {
+                    temperature: 0.8
+                }
+            };
+            
+            const modelName = "gemini-2.5-flash-preview-09-2025";
+            const apiUrl = `${API_BASE_URL}${modelName}:generateContent?key=${API_KEY}`;
+            
+            // 4. Salva a mensagem do usuário IMEDIATAMENTE antes de chamar a API
+            await saveMessage({ 
+                role: 'user', 
+                text: prompt,
+                image: base64Image ? `data:image/jpeg;base64,${base64Image}` : null, 
+            });
+            
+            let responseText = "Desculpe, não consegui obter uma resposta da IA. Tente novamente.";
+            let sources = [];
+
+            try {
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    responseText = candidate.content.parts[0].text;
+                    
+                    // Extração de Grounding Sources
+                    const groundingMetadata = candidate.groundingMetadata;
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri && source.title);
+                    }
+                } else if (result.error) {
+                     responseText = `Erro da API: ${result.error.message}`;
+                     console.error("API Error:", result.error);
+                }
+
+            } catch (error) {
+                responseText = "Erro de rede ou processamento. Verifique sua conexão.";
+                console.error("Fetch/Process Error:", error);
+            } finally {
+                // 5. Salva a resposta da IA no Firestore e reseta o loading
+                await saveMessage({
+                    role: 'model',
+                    text: responseText,
+                    sources: sources
+                });
+                setLoading(false); // <--- GARANTINDO O DESBLOQUEIO
+                scrollToBottom();
+            }
+        }
+        
+        /**
+         * Lógica principal para enviar mensagem (via input principal e Enter).
+         */
+        async function sendMessage() {
+            // VERIFICAÇÃO CRÍTICA
+            if (!isAuthReady || !userId) {
+                openAlert("O sistema de chat está carregando. Por favor, aguarde alguns segundos e tente novamente.");
+                return;
+            }
+
+            const inputField = document.getElementById('user-input');
+            const prompt = inputField.value.trim();
+
+            if (prompt === "") {
+                openAlert("Por favor, digite sua mensagem ou prompt.");
+                return;
+            }
+            
+            inputField.value = ''; // Limpa o campo de entrada
+
+            // Verifica comandos especiais (ex: Novo Chat)
+            if (prompt.toLowerCase().includes("novo chat")) {
+                 openConfirmModal('Novo Chat', 'Tem certeza que deseja apagar TODO o histórico de mensagens e começar uma nova conversa? Esta ação não pode ser desfeita.', deleteChatHistory);
+                 return;
+            }
+
+            // Envia para o Gemini (apenas texto)
+            await sendToGemini(prompt, null);
+        }
+
+        /**
+         * Lógica para enviar imagem e prompt de análise (via modal).
+         */
+        async function sendMediaForAnalysis() {
+            const mediaInput = document.getElementById('media-input-file');
+            const promptInput = document.getElementById('media-input-text');
+            const prompt = promptInput.value.trim() || "Descreva esta imagem em detalhes e analise seu conteúdo.";
+            const file = mediaInput.files[0];
+            
+            if (!file) {
+                openAlert("Nenhuma imagem selecionada.");
+                return;
+            }
+
+            closeMediaModal(); 
+            setLoading(true);
+
+            try {
+                const base64Image = await fileToBase64(file);
+                // Chama a função principal de chat, agora com a imagem
+                await sendToGemini(prompt, base64Image);
+            } catch (error) {
+                console.error("Erro ao processar imagem para análise:", error);
+                openAlert("Erro ao carregar a imagem. Tente novamente.");
+            } finally {
+                 // set loading is handled inside sendToGemini now
+            }
+        }
+        
+        /**
+         * Lógica para criar imagem usando Imagen API.
+         */
+        async function handleImageCreation() {
+            // VERIFICAÇÃO CRÍTICA
+            if (!isAuthReady || !userId) {
+                openAlert("O sistema de chat está carregando. Por favor, aguarde alguns segundos e tente novamente.");
+                return;
+            }
+            
+            const promptInput = document.getElementById('image-creation-prompt');
+            const userPrompt = promptInput.value.trim();
+            
+            if (!userPrompt) {
+                openAlert("Por favor, digite uma descrição detalhada para a imagem.");
+                return;
+            }
+
+            closeImageModal();
+            setLoading(true);
+            
+            const imageResultArea = document.getElementById('image-result');
+            imageResultArea.innerHTML = '<p class="text-gray-500 flex items-center justify-center min-h-[160px]">Gerando imagem... isso pode levar um momento. ⏳</p>';
+            document.getElementById('image-generation-area').classList.remove('hidden');
+
+            // Salva a mensagem de requisição do usuário
+             await saveMessage({ 
+                role: 'user', 
+                text: `Criação de Imagem Solicitada: ${userPrompt}`,
+                image: null,
+                sources: null
+            });
+
+
+            let imageUrl = null;
+            let responseText = `Não foi possível gerar a imagem para o prompt: "${userPrompt}"`;
+
+            try {
+                // 1. Configuração da API do Imagen
+                const payload = { 
+                    instances: [{ prompt: userPrompt }], 
+                    parameters: { "sampleCount": 1 } 
+                };
+                const modelName = "imagen-4.0-generate-001"; // Usando Imagen
+                const apiUrl = `${API_BASE_URL}${modelName}:predict?key=${API_KEY}`;
+                
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const result = await response.json();
+
+                if (result.predictions && result.predictions.length > 0 && result.predictions[0].bytesBase64Encoded) {
+                    const base64Data = result.predictions[0].bytesBase64Encoded;
+                    imageUrl = `data:image/png;base64,${base64Data}`;
+                    
+                    // 2. Atualiza a UI com a imagem gerada E o botão de download
+                    imageResultArea.innerHTML = `
+                        <img src="${imageUrl}" alt="${userPrompt}" class="w-full h-auto rounded-lg max-h-[400px] object-contain mb-4">
+                        <button onclick="downloadImage('${imageUrl}')" 
+                                class="bg-green-600 hover:bg-green-700 text-white font-semibold p-3 rounded-full shadow-md transition duration-300 w-full max-w-xs md:max-w-sm"
+                                aria-label="Baixar Imagem">
+                            💾 Baixar Imagem
+                        </button>
+                    `;
+                    responseText = `Sua imagem foi gerada com sucesso! Você pode visualizá-la acima ou continuar nosso chat.`;
+                } else if (result.error) {
+                     responseText = `Erro na Geração da Imagem: ${result.error.message}`;
+                     console.error("Image API Error:", result.error);
+                }
+
+            } catch (error) {
+                responseText = "Erro de rede ou na geração da imagem. Tente novamente.";
+                console.error("Image Generation Fetch Error:", error);
+            } finally {
+                
+                // 3. Salva a resposta da IA no Firestore (incluindo o URL da imagem)
+                await saveMessage({
+                    role: 'model',
+                    text: responseText,
+                    image: imageUrl,
+                    sources: null
+                });
+                setLoading(false); // <--- GARANTINDO O DESBLOQUEIO
+                scrollToBottom();
+            }
+        }
+        
+        /**
+         * Tenta fazer uma requisição fetch, com retentativas em caso de falha (Exponential Backoff).
+         */
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            let lastError = null;
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) {
+                        return response;
+                    }
+                    // Em caso de erro HTTP (e.g., 429 Too Many Requests), registra o erro e tenta novamente.
+                    lastError = new Error(`HTTP Error ${response.status}: ${await response.text()}`);
+                } catch (error) {
+                    // Erro de rede (e.g., fetch failed)
+                    lastError = error;
+                }
+
+                // Tempo de espera exponencial: 2^i segundos * 1000ms
+                const delay = Math.pow(2, i) * 1000;
+                if (i < maxRetries - 1) {
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+            throw lastError;
+        }
+
+        // --- HANDLERS DE EVENTOS ---
+        
+        // Input principal (Enter para enviar)
+        document.getElementById('user-input').addEventListener('keypress', function (e) {
+            // Verifica se a tecla pressionada é Enter (código 13 ou 'Enter')
+            // e se a tecla Shift NÃO está pressionada (para permitir que Shift+Enter crie nova linha)
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                // Chama a função sendMessage() diretamente para maior robustez
+                sendMessage(); 
+            }
+        });
+
+        // Preview da Imagem no Modal de Análise
+        document.getElementById('media-input-file').addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            const preview = document.getElementById('modal-image-preview');
+            const sendButton = document.getElementById('send-media-button');
+            
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                    preview.classList.remove('hidden');
+                    sendButton.disabled = false;
+                    openMediaModal(); // Abre o modal após a seleção
+                };
+                reader.onerror = function () {
+                    openAlert("Erro ao carregar o arquivo de imagem.");
+                    sendButton.disabled = true;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.src = '';
+                preview.classList.add('hidden');
+                sendButton.disabled = true;
+            }
+        });
+        
+        /**
+         * Converte um objeto File em uma string Base64 (sem o prefixo 'data:image/...;base64,').
+         * @param {File} file - O arquivo de imagem.
+         * @returns {Promise<string>} - A string Base64 pura.
+         */
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const base64 = reader.result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = error => reject(error);
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- INICIALIZAÇÃO ---
+        window.onload = function() {
+            // Inicia o chat em estado de carregamento, desabilitando o botão 'Enviar'
+            setLoading(true); 
+            initializeFirebase();
+        }
+
+    </script>
+</body>
+</html>
+
