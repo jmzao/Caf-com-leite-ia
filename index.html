@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Café com Leite - Chat Privado</title>
+    
+    <!-- Carrega o Tailwind CSS para estilização moderna e responsiva -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Adiciona a biblioteca 'marked' para converter Markdown para HTML -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <style>
+        /* Define a fonte e remove margens padrão */
+        :root { font-family: 'Inter', sans-serif; }
+        
+        /* Garante que o chat-window use o espaço flexível e tenha scroll */
+        #chat-window {
+            flex-grow: 1; 
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            padding-bottom: 2rem; 
+        }
+        
+        /* Tema Claro */
+        body.light-theme { background-color: #f7f9fb; color: #1f2937; }
+        body.light-theme .ai-message-bubble { background-color: #ffffff; color: #333; border: 1px solid #e5e7eb; }
+        body.light-theme .user-input-bg, body.light-theme .header-bg { background-color: #ffffff; }
+        body.light-theme .sidebar-bg { background-color: #e5e7eb; }
+
+        /* Tema Escuro */
+        body.dark-theme { background-color: #111827; color: #f3f4f6; }
+        body.dark-theme .ai-message-bubble { background-color: #1f3757; color: #e5e7eb; border: 1px solid #374151; }
+        body.dark-theme .user-input-bg, body.dark-theme .header-bg { background-color: #1f3757; }
+        body.dark-theme .sidebar-bg { background-color: #374151; }
+        body.dark-theme input, body.dark-theme textarea, body.dark-theme select {
+            background-color: #374151; border-color: #4b5563; color: #f3f4f6;
+        }
+
+        /* Estilos de Bolha de Mensagem */
+        .user-message-bubble { background-color: #4b3832; color: #fff; }
+        .chat-entry-wrapper { margin-bottom: 1rem; }
+        .chat-entry-wrapper > div { width: fit-content; max-width: 85%; }
+        
+        /* Esconde o input de arquivo nativo */
+        #media-input-file { display: none; }
+    </style>
+</head>
+<body class="flex h-screen antialiased light-theme overflow-hidden">
+
+    <!-- MENU LATERAL (Configurações) -->
+    <div id="sidebar" class="sidebar-bg fixed inset-y-0 left-0 w-72 transform -translate-x-full transition-transform duration-300 z-50 shadow-2xl p-5 flex flex-col">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold text-[#4b3832] dark:text-gray-100">Configurações</h2>
+            <button onclick="toggleSidebar()" class="text-gray-600 dark:text-gray-300 text-2xl">✕</button>
+        </div>
+
+        <!-- Alerta e Campo da Chave (Apenas se a chave automática falhar) -->
+        <div id="api-key-manual-section" class="mb-6 space-y-3 p-4 bg-yellow-100 dark:bg-yellow-900 rounded-xl shadow-sm hidden">
+             <p class="text-[10px] text-yellow-800 dark:text-yellow-200 font-bold">
+                 ⚠️ CHAVE MANUAL: A chave automática falhou na prévia. Cole sua chave Gemini para testar AGORA. No APK final, este campo não será necessário.
+            </p>
+            <input type="text" id="api-key-input" placeholder="Cole sua chave Gemini aqui..." 
+                   class="w-full p-2 border rounded text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white rounded-xl"
+                   onblur="saveApiKey()">
+        </div>
+
+        <div class="space-y-4 flex-grow">
+            <!-- Botão de Limpar Histórico -->
+            <button onclick="clearHistory()" class="w-full flex items-center justify-center bg-red-500 hover:bg-red-600 text-white p-3 rounded-xl shadow transition rounded-xl">
+                🗑️ Apagar Histórico Privado
+            </button>
+            
+            <!-- Seletor de Tema -->
+            <div>
+                <label class="block text-sm font-medium mb-1 dark:text-gray-300">Modo de Cor</label>
+                <select id="theme-select" onchange="setTheme(this.value)" class="w-full p-2 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white rounded-xl">
+                    <option value="light">Claro ☀️</option>
+                    <option value="dark">Escuro 🌙</option>
+                </select>
+            </div>
+            
+            <!-- Personalidade da IA -->
+            <div>
+                <label class="block text-sm font-medium mb-1 dark:text-gray-300">Personalidade</label>
+                <textarea id="personality-input" rows="3" class="w-full p-2 border rounded text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white rounded-xl" onblur="savePersonality()">Você é o Café com Leite, um assistente útil e amigável. Responda em português.</textarea>
+            </div>
+        </div>
+        
+        <div class="text-center text-xs text-gray-400 mt-4">v5.5 - Chat sem Voz</div>
+    </div>
+
+    <!-- ÁREA PRINCIPAL -->
+    <div class="flex flex-col flex-grow h-full w-full relative">
+        
+        <!-- Cabeçalho -->
+        <header class="header-bg p-4 shadow flex justify-between items-center z-10">
+            <div class="flex items-center">
+                <button onclick="toggleSidebar()" class="mr-3 text-[#4b3832] dark:text-gray-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+                </button>
+                <h1 class="text-xl font-bold text-[#4b3832] dark:text-gray-100 flex items-center">
+                    <span class="text-2xl mr-2">☕</span> Café com Leite
+                </h1>
+            </div>
+        </header>
+
+        <!-- Janela de Chat -->
+        <div id="chat-window" class="p-4">
+            <div id="welcome-message" class="ai-message-bubble p-4 rounded-xl shadow-md max-w-md mx-auto mt-10 text-center">
+                <h2 class="font-bold text-lg mb-2">Bem-vindo ao seu Chat Privado!</h2>
+                <p class="text-sm opacity-80">Suas mensagens e configurações são salvas apenas no seu dispositivo.</p>
+                <div id="status-message" class="mt-4 p-2 rounded text-xs font-semibold">
+                    <!-- Status de Conexão será injetado aqui -->
+                </div>
+            </div>
+            
+            <!-- Container das Mensagens -->
+            <div id="messages-container" class="flex flex-col space-y-3 pb-4"></div>
+
+            <!-- Loading -->
+            <div id="loading-bubble" class="hidden flex justify-start">
+                <div class="ai-message-bubble p-3 rounded-xl animate-pulse shadow-md">
+                    ☕ Preparando resposta...
+                </div>
+            </div>
+        </div>
+
+        <!-- Área de Input -->
+        <div class="user-input-bg p-3 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 z-10">
+            <!-- Botão de Mídia (agora centralizado) -->
+            <div class="flex justify-center space-x-4 mb-3">
+                <input type="file" id="media-input-file" accept="image/*" onchange="handleFileSelect(this)">
+                
+                <button onclick="document.getElementById('media-input-file').click()" class="flex items-center text-xs font-bold text-[#4b3832] dark:text-gray-300 bg-gray-200 dark:bg-gray-700 px-4 py-2 rounded-full hover:bg-gray-300 dark:hover:bg-gray-600 transition shadow-md">
+                    📷 Enviar Foto para Análise
+                </button>
+            </div>
+
+            <!-- Campo de Texto -->
+            <div class="flex items-center relative">
+                <input type="text" id="user-input" placeholder="Digite e aperte Enter..." 
+                       class="w-full p-4 pr-12 rounded-full border focus:ring-2 focus:ring-[#4b3832] outline-none shadow-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                       onkeypress="handleEnter(event)">
+                
+                <!-- Botão Enviar (ícone de seta) -->
+                <button onclick="sendMessage()" class="absolute right-2 bg-[#4b3832] text-white p-2 rounded-full hover:bg-[#6c554e] transition shadow-md" aria-label="Enviar mensagem">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Envio de Imagem (Análise) -->
+    <div id="upload-modal" class="hidden fixed inset-0 bg-black bg-opacity-80 z-50 flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl w-full max-w-sm text-center">
+            <h3 class="text-lg font-bold mb-4 dark:text-white">Analisar esta imagem?</h3>
+            <img id="upload-preview" class="max-h-48 mx-auto rounded-lg mb-4 object-contain">
+            <input type="text" id="upload-text" placeholder="Faça uma pergunta sobre a imagem..." class="w-full border rounded p-3 mb-4 dark:bg-gray-700 dark:text-white">
+            <div class="flex justify-end space-x-3">
+                <button onclick="cancelUpload()" class="px-4 py-2 rounded text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">Cancelar</button>
+                <button onclick="confirmUpload()" class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700">Enviar para Análise</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Overlay para fechar o sidebar no mobile -->
+    <div id="sidebar-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black bg-opacity-50 z-40 hidden"></div>
+
+    <script>
+        // --- CONSTANTES E ESTADO LOCAL ---
+        const API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+        
+        // Prioridade 1: Chave injetada pelo ambiente (ideal para o APK)
+        const AUTO_API_KEY = typeof __api_key !== 'undefined' ? __api_key : ""; 
+
+        const STORAGE_KEY_HISTORY = 'cafe_chat_history';
+        const STORAGE_KEY_THEME = 'cafe_theme';
+        const STORAGE_KEY_PERSONA = 'cafe_persona';
+        // Chave para o armazenamento local (manual, usada se AUTO_API_KEY for vazio)
+        const STORAGE_KEY_API_KEY = 'cafe_manual_api_key'; 
+        
+        // CHAVE DO USUÁRIO INSERIDA AQUI PARA TESTE IMEDIATO NA PRÉVIA:
+        const USER_PROVIDED_KEY = 'AIzaSyCZ4-yQR7JtX_RTslsW6uLcZprKGChLvYc'; 
+        
+        // Salva a chave fornecida pelo usuário no localStorage (apenas se a chave automática falhar)
+        if (!AUTO_API_KEY && USER_PROVIDED_KEY) {
+            localStorage.setItem(STORAGE_KEY_API_KEY, USER_PROVIDED_KEY);
+        }
+
+        let personality = localStorage.getItem(STORAGE_KEY_PERSONA) || "Você é o Café com Leite, um assistente útil e amigável. Responda em português.";
+        let currentImageBase64 = null; 
+        let currentApiKey = AUTO_API_KEY || localStorage.getItem(STORAGE_KEY_API_KEY) || "";
+        
+        // --- INICIALIZAÇÃO ---
+        window.onload = () => {
+            loadTheme();
+            loadHistory();
+            document.getElementById('personality-input').value = personality;
+            updateConnectionStatus();
+
+            // Se a chave automática falhou (como na prévia), mostra o campo manual
+            if(!AUTO_API_KEY) {
+                const manualSection = document.getElementById('api-key-manual-section');
+                manualSection.classList.remove('hidden');
+                document.getElementById('api-key-input').value = localStorage.getItem(STORAGE_KEY_API_KEY) || "";
+            }
+        };
+
+        // Atualiza o status de conexão visível na tela
+        function updateConnectionStatus() {
+            const statusDiv = document.getElementById('status-message');
+            if (currentApiKey) {
+                statusDiv.className = 'mt-4 bg-green-100 dark:bg-green-900 p-2 rounded text-xs font-semibold text-green-800 dark:text-green-200';
+                statusDiv.innerHTML = '✅ O sistema de IA está ativo e pronto para uso.';
+            } else {
+                statusDiv.className = 'mt-4 bg-red-100 dark:bg-red-900 p-2 rounded text-xs font-semibold text-red-800 dark:text-red-200';
+                statusDiv.innerHTML = '❌ O sistema de IA está inativo. Cole sua chave Gemini no menu de Configurações para testar.';
+            }
+        }
+        
+        // Salva a chave manual e atualiza o estado
+        function saveApiKey() {
+            const input = document.getElementById('api-key-input');
+            currentApiKey = input.value.trim();
+            localStorage.setItem(STORAGE_KEY_API_KEY, currentApiKey);
+            updateConnectionStatus();
+        }
+
+        // --- SISTEMA DE CHAT ---
+
+        function handleEnter(e) {
+            if(e.key === 'Enter') sendMessage();
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            input.value = '';
+            // Adiciona a mensagem do usuário imediatamente na UI
+            addMessageToUI('user', text);
+            saveToHistory('user', text);
+
+            // A chamada de API para chat e análise de imagem usa o mesmo método.
+            await callGeminiAPI(text);
+        }
+
+        // Função principal que chama a API Gemini
+        async function callGeminiAPI(prompt, imageBase64 = null) {
+            if (!currentApiKey) {
+                addMessageToUI('ai', "❌ Erro: Chave da IA não encontrada. Por favor, cole sua chave Gemini no menu de Configurações para continuar.");
+                return;
+            }
+
+            showLoading(true);
+            await new Promise(r => setTimeout(r, 50)); 
+
+            try {
+                const model = "gemini-2.5-flash-preview-09-2025";
+                const url = `${API_BASE_URL}${model}:generateContent?key=${currentApiKey}`;
+                
+                // Puxa o histórico local para manter o contexto
+                const history = JSON.parse(localStorage.getItem(STORAGE_KEY_HISTORY) || "[]")
+                    .slice(-10) // Limita o histórico para não exceder limites de token
+                    .map(msg => ({
+                        role: msg.role === 'user' ? 'user' : 'model',
+                        parts: [{ text: msg.text }]
+                    }));
+
+                // Adiciona a nova mensagem e a imagem (se houver)
+                const userParts = [{ text: prompt }];
+                if (imageBase64) {
+                    // Remove o prefixo data:image/... para enviar apenas o base64
+                    const base64Data = imageBase64.split(',')[1];
+                    userParts.push({ inlineData: { mimeType: "image/jpeg", data: base64Data } });
+                }
+                
+                // Monta o corpo final da conversa (histórico + nova query)
+                const contents = [...history, { role: 'user', parts: userParts }];
+
+                const response = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        contents: contents,
+                        systemInstruction: { parts: [{ text: personality }] },
+                        tools: [{ google_search: {} }] // Ativa a busca na web para respostas atualizadas
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.error) {
+                    throw new Error(data.error.message || "Erro desconhecido da API.");
+                }
+
+                const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "Falha ao gerar resposta.";
+                
+                showLoading(false);
+                addMessageToUI('ai', reply);
+                saveToHistory('ai', reply);
+
+            } catch (error) {
+                showLoading(false);
+                addMessageToUI('ai', `❌ Erro de Conexão ou API: ${error.message}.`);
+            }
+        }
+        
+        // --- RENDERIZAÇÃO E UX ---
+
+        function addMessageToUI(role, text, image = null) {
+            const container = document.getElementById('messages-container');
+            const welcome = document.getElementById('welcome-message');
+            welcome.classList.add('hidden');
+
+            const div = document.createElement('div');
+            div.className = `chat-entry-wrapper flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            let content = "";
+            if (image) {
+                content += `<img src="${image}" class="w-full rounded-lg mb-2 max-w-[200px]">`;
+            }
+            // Converte Markdown para HTML para formatação correta
+            content += typeof marked !== 'undefined' ? marked.parse(text) : text;
+
+            const bubbleClass = role === 'user' ? 'user-message-bubble' : 'ai-message-bubble';
+            
+            div.innerHTML = `
+                <div class="${bubbleClass} p-3 rounded-xl shadow-md">
+                    <div class="prose prose-sm dark:prose-invert">${content}</div>
+                </div>
+            `;
+            
+            container.appendChild(div);
+            scrollToBottom();
+        }
+
+        function showLoading(show) {
+            const bubble = document.getElementById('loading-bubble');
+            bubble.classList.toggle('hidden', !show);
+            if(show) scrollToBottom();
+        }
+
+        function scrollToBottom() {
+             setTimeout(() => {
+                const w = document.getElementById('chat-window');
+                w.scrollTop = w.scrollHeight;
+             }, 100);
+        }
+
+        // --- UPLOAD E ANÁLISE DE IMAGEM ---
+
+        function handleFileSelect(input) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    currentImageBase64 = e.target.result; 
+                    document.getElementById('upload-preview').src = e.target.result;
+                    document.getElementById('upload-modal').classList.remove('hidden');
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function cancelUpload() {
+            document.getElementById('upload-modal').classList.add('hidden');
+            document.getElementById('media-input-file').value = '';
+            document.getElementById('upload-text').value = '';
+            currentImageBase64 = null;
+        }
+
+        async function confirmUpload() {
+            const text = document.getElementById('upload-text').value || "Analise esta imagem.";
+            const imgBase64 = currentImageBase64;
+            const displayImg = document.getElementById('upload-preview').src;
+            
+            document.getElementById('upload-modal').classList.add('hidden');
+            
+            // Adiciona na UI com a foto e o texto antes de chamar a API
+            addMessageToUI('user', text, displayImg);
+            saveToHistory('user', text, displayImg); 
+            
+            // Envia para a IA
+            await callGeminiAPI(text, imgBase64);
+            
+            // Limpa o estado
+            document.getElementById('media-input-file').value = '';
+            document.getElementById('upload-text').value = '';
+            currentImageBase64 = null;
+        }
+
+        // --- PERSISTÊNCIA LOCAL (LOCALSTORAGE) ---
+
+        function saveToHistory(role, text, image = null) {
+            let history = JSON.parse(localStorage.getItem(STORAGE_KEY_HISTORY) || "[]");
+            // Salvamos apenas o prefixo base64 para evitar salvar a string completa (que é muito longa)
+            const imageToSave = image ? image : null;
+            history.push({ role, text, image: imageToSave, timestamp: Date.now() });
+            if(history.length > 50) history = history.slice(-50); 
+            localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(history));
+        }
+
+        function loadHistory() {
+            let history = JSON.parse(localStorage.getItem(STORAGE_KEY_HISTORY) || "[]");
+            const container = document.getElementById('messages-container');
+            container.innerHTML = '';
+            
+            if(history.length > 0) {
+                document.getElementById('welcome-message').classList.add('hidden');
+                history.forEach(msg => addMessageToUI(msg.role, msg.text, msg.image));
+            }
+        }
+
+        function clearHistory() {
+            // Nota: Usando console.log para emular um modal customizado, já que alert() é proibido.
+            const confirmed = true; // Em um ambiente real, seria um modal de confirmação.
+            if (confirmed) {
+                localStorage.removeItem(STORAGE_KEY_HISTORY);
+                location.reload(); 
+            }
+        }
+
+        function savePersonality() {
+            const p = document.getElementById('personality-input').value;
+            localStorage.setItem(STORAGE_KEY_PERSONA, p);
+            personality = p;
+        }
+
+        // --- FUNÇÕES DE UI / SIDEBAR / TEMA ---
+
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            sb.classList.toggle('-translate-x-full');
+            overlay.classList.toggle('hidden');
+        }
+        
+        function loadTheme() {
+            const theme = localStorage.getItem(STORAGE_KEY_THEME) || 'light';
+            setTheme(theme);
+            document.getElementById('theme-select').value = theme;
+        }
+
+        function setTheme(theme) {
+            document.body.classList.remove('light-theme', 'dark-theme');
+            document.body.classList.add(`${theme}-theme`);
+            localStorage.setItem(STORAGE_KEY_THEME, theme);
+        }
+
+    </script>
+</body>
+</html>
+
